@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { login } from '../controllers/auth.controller.ts';
-import { loginValidationRules } from '../validators/auth.validators.ts';
-import { validateRequest } from '../middlewares/validateRequest.ts';
+import { validate } from '../middlewares/validate.middleware.ts';
+import { loginValidationRules } from '../validators/auth.validator.ts';
 
 const router = Router();
 
-router.post('/login', loginValidationRules, validateRequest, login);
+router.post('/login', loginValidationRules, validate, login);
 
-export default router;
+export default router;

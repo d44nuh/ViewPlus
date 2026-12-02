@@ -3,7 +3,7 @@ import sequelize from '../config/database.ts';
 
 export const getHealthStatus = async (_req: Request, res: Response): Promise<void> => {
   try {
-    // Real query against the database to validate actual connectivity
+    //consults the database to validate the connectivity
     await sequelize.authenticate();
 
     res.status(200).json({
