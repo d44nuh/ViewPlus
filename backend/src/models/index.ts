@@ -1,7 +1,5 @@
-//centralized registration point for models and relationships. With this sequelize.sync creates all the tables
-import { ROLES, User } from './user.model.ts';
+// Punto único de registro de modelos y relaciones.
+// Importar este archivo garantiza que sequelize.sync() cree todas las tablas.
 
-export {
-  ROLES,
-  User,
-};
+// Las historias agregan aquí sus modelos
+export {};

@@ -1,7 +1,7 @@
 import mysql from 'mysql2/promise';
 import { dbConfig } from './env.ts';
 
-//turns the raw driver/sequelize error into a message that says what to fix
+// Turns the raw driver/Sequelize error into a message that says what to fix
 export function explainDbError(error: unknown): string {
   const err = error as any;
   const code: string | undefined = err?.parent?.code ?? err?.original?.code ?? err?.code;
@@ -30,7 +30,7 @@ export function explainDbError(error: unknown): string {
 }
 
 export async function createDatabaseIfNotExists(): Promise<void> {
-  //connects without selecting a database, because it may not exist yet
+  // Connect WITHOUT selecting a database, because it may not exist yet
   const connection = await mysql.createConnection({
     host: dbConfig.host,
     port: dbConfig.port,
