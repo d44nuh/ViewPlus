@@ -1,17 +1,11 @@
-import { Sequelize, type Dialect } from 'sequelize';
-import dotenv from 'dotenv';
+import { Sequelize } from 'sequelize';
+import { dbConfig } from './env.ts';
 
-dotenv.config();
-
-const sequelize = new Sequelize(
-  process.env.DB_NAME as string,
-  process.env.DB_USER as string,
-  process.env.DB_PASSWORD as string,
-  {
-    host: process.env.DB_HOST as string,
-    dialect: 'mysql' as Dialect,
-    logging: false,
-  }
-);
+const sequelize = new Sequelize(dbConfig.database, dbConfig.user, dbConfig.password, {
+  host: dbConfig.host,
+  port: dbConfig.port,
+  dialect: 'mysql',
+  logging: false,
+});
 
 export default sequelize;

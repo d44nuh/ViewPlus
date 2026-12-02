@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { authenticateUser } from '../services/auth.service.js';
+import { authenticateUser } from '../services/auth.service.ts';
 
 export const login = async (req: Request, res: Response) => {
   try {
@@ -7,6 +7,6 @@ export const login = async (req: Request, res: Response) => {
     return res.status(200).json(result);
   } catch (error: any) {
     const status = error.status || 500;
-    return res.status(status).json({ message: error.message || 'Error interno' });
+    return res.status(status).json({ message: error.message || 'Internal server error' });
   }
-};
+};

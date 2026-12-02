@@ -1,14 +1,14 @@
 import type { Request, Response } from 'express';
-import sequelize from '../config/database.ts'; // Ajusta a la ruta de tu instancia de Sequelize
+import sequelize from '../config/database.ts';
 
-export const getHealthStatus = async (req: Request, res: Response): Promise<void> => {
+export const getHealthStatus = async (_req: Request, res: Response): Promise<void> => {
   try {
-    // Consulta directa a la base de datos para validar conectividad real
+    // Real query against the database to validate actual connectivity
     await sequelize.authenticate();
 
     res.status(200).json({
       status: 'success',
-      message: 'Sistema ViewPlus Backend funcionando correctamente',
+      message: 'ViewPlus backend system running correctly',
       timestamp: new Date().toISOString(),
       services: {
         database: 'connected',
@@ -18,12 +18,12 @@ export const getHealthStatus = async (req: Request, res: Response): Promise<void
   } catch (error) {
     res.status(500).json({
       status: 'error',
-      message: 'Fallo en la conexión a la base de datos',
+      message: 'Database connection failed',
       services: {
         database: 'disconnected',
         server: 'online',
       },
-      error: error instanceof Error ? error.message : 'Error desconocido',
+      error: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 };

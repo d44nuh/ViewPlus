@@ -3,4 +3,4 @@ import { getUsuarios } from '../controllers/users.controller.ts';
 
 const router = Router();
 router.get('/usuarios', getUsuarios);
-export default router;
+export default router;

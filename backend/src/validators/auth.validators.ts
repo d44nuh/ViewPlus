@@ -1,6 +1,6 @@
 import { body } from 'express-validator';
 
 export const loginValidationRules = [
-  body('email').notEmpty().withMessage('El correo es requerido.').isEmail().withMessage('Formato de correo inválido.'),
-  body('password').notEmpty().withMessage('La contraseña es requerida.'),
+  body('email').notEmpty().withMessage('Email is required.').isEmail().withMessage('Invalid email format.'),
+  body('password').notEmpty().withMessage('Password is required.'),
 ];
