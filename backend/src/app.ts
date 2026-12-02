@@ -1,10 +1,11 @@
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
-import './models/index.ts'; //registers all models and relationships
+import './models/index.ts'; // registra todos los modelos y relaciones
 import apiRoutes from './routes/index.ts';
 import { sendError } from './services/http.error.ts';
 
-//server.ts connects the database and runs the program
+// La app se exporta sin escuchar en un puerto: así las pruebas la usan directo
+// y server.ts se encarga de conectar la BD y arrancar.
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
@@ -16,7 +17,7 @@ export function createApp() {
     res.status(404).json({ success: false, message: 'Route not found' });
   });
 
-  //its for JSON errors 
+  // JSON mal formado u otros errores no capturados
   app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
     if (error?.type === 'entity.parse.failed') {
       res.status(400).json({ success: false, message: 'Invalid JSON body' });
