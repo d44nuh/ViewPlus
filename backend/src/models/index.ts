@@ -2,6 +2,7 @@
 import { Auditorium } from './auditorium.model.ts';
 import { Movie } from './movie.model.ts';
 import { Seat } from './seat.model.ts';
+import { SeatLock } from './seatLock.model.ts';
 import { Showtime } from './showtime.model.ts';
 import { ROLES, User } from './user.model.ts';
 
@@ -15,6 +16,7 @@ export {
   Auditorium,
   Movie,
   Seat,
+  SeatLock,
   Showtime,
   User,
 };
