@@ -61,11 +61,11 @@ export class AuditoriumController {
   public update = async (req: Request, res: Response): Promise<void> => {
     try {
       const { name, capacity } = req.body;
-      const auditorium = await this.auditoriumService.update(
+      const result = await this.auditoriumService.update(
         Number(req.params.id),
         { name, capacity },
       );
-      if (!auditorium) {
+      if (!result) {
         res
           .status(404)
           .json({ success: false, message: 'Auditorium not found' });
@@ -74,7 +74,8 @@ export class AuditoriumController {
       res.status(200).json({
         success: true,
         message: 'Auditorium updated successfully',
-        data: auditorium,
+        layoutMatchesCapacity: result.layoutMatchesCapacity,
+        data: result.auditorium,
       });
     } catch (error) {
       sendError(res, error);

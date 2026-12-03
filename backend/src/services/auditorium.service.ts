@@ -1,5 +1,5 @@
 import { Op } from 'sequelize';
-import { Auditorium, Showtime } from '../models/index.ts';
+import { Auditorium, Seat, Showtime } from '../models/index.ts';
 import { HttpError } from './http.error.ts';
 
 export interface AuditoriumData {
@@ -13,7 +13,7 @@ export class AuditoriumService {
   }
 
   public async findAll() {
-    return Auditorium.findAll(); 
+    return Auditorium.findAll();
   }
 
   public async findById(id: number) {
@@ -25,7 +25,6 @@ export class AuditoriumService {
     if (!auditorium) {
       return null;
     }
-    // The capacity cannot be changed if there are upcoming showtimes
     if (data.capacity !== auditorium.capacity) {
       const futureShowtimes = await Showtime.count({
         where: { auditoriumId: auditorium.id, endTime: { [Op.gt]: new Date() } },
@@ -37,7 +36,14 @@ export class AuditoriumService {
         );
       }
     }
-    return auditorium.update(data);
+    const updated = await auditorium.update(data);
+    const activeSeats = await Seat.count({
+      where: { auditoriumId: auditorium.id, isActive: true },
+    });
+    return {
+      auditorium: updated,
+      layoutMatchesCapacity: activeSeats === 0 || activeSeats === updated.capacity,
+    };
   }
 
   public async delete(id: number) {
@@ -45,7 +51,6 @@ export class AuditoriumService {
     if (!auditorium) {
       return false;
     }
-    // Past showtimes also have associated sales (RESTRICT foreign key)
     const showtimes = await Showtime.count({ where: { auditoriumId: auditorium.id } });
     if (showtimes > 0) {
       throw new HttpError(409, 'Auditorium has showtimes and cannot be deleted');
