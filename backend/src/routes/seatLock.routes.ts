@@ -1,22 +1,39 @@
 import { Router } from 'express';
-import { seatLockController } from '../controllers/seatLock.controller.js';
-import { validateSeatLockRequest } from '../validators/seatLock.validator.js';
+import { seatLockController } from '../controllers/seatLock.controller.ts';
+import { authenticateJWT } from '../middlewares/auth.middleware.ts';
+import { validate } from '../middlewares/validate.middleware.ts';
+import {
+  seatLockBodyValidator,
+  showtimeIdParamValidator,
+} from '../validators/seatLock.validator.ts';
 
+// /api/seat-locks (US-04)
 const router = Router();
 
-// Obtener bloqueos activos de una función
-router.get('/:showtimeId', seatLockController.getShowtimeLocks);
+// Lock seats (10 minutes).
+router.post('/lock', authenticateJWT, seatLockBodyValidator, validate, seatLockController.lockSeats);
 
-// Stream en tiempo real (SSE) para sincronización multi-cliente
-router.get('/:showtimeId/stream', seatLockController.streamShowtimeSeats);
+// Manually release seats (cancellation or deselection).
+router.post('/release', authenticateJWT, seatLockBodyValidator, validate, seatLockController.releaseSeats);
 
-// Bloquear asientos (10 minutos)
-router.post('/lock', validateSeatLockRequest, seatLockController.lockSeats);
+// Validate the lock before proceeding to the payment gateway.
+router.post(
+  '/validate-payment',
+  authenticateJWT,
+  seatLockBodyValidator,
+  validate,
+  seatLockController.validatePaymentHold,
+);
 
-// Liberar asientos manualmente (cancelación o deselección)
-router.post('/release', validateSeatLockRequest, seatLockController.releaseSeats);
+// Active locks for a showtime (public).
+router.get('/:showtimeId', showtimeIdParamValidator, validate, seatLockController.getShowtimeLocks);
 
-// Validar bloqueo antes de pasar a pasarela de pago
-router.post('/validate-payment', validateSeatLockRequest, seatLockController.validatePaymentHold);
+// Real-time stream (SSE) for multi-client synchronization.
+router.get(
+  '/:showtimeId/stream',
+  showtimeIdParamValidator,
+  validate,
+  seatLockController.streamShowtimeSeats,
+);
 
 export default router;

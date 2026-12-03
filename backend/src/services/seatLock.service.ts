@@ -1,191 +1,275 @@
 import { EventEmitter } from 'events';
-import { activeLocksStore, type SeatHold } from '../models/seatLock.model.js';
-import type { SeatLockResponseDTO } from '../dtos/seatLock.dto.js';
+import { Op, UniqueConstraintError } from 'sequelize';
+import type { Transaction } from 'sequelize';
+import { sequelize } from '../config/database.ts';
+import { Seat, SeatLock, Showtime } from '../models/index.ts';
+import type { SeatLockResponseDTO } from '../dtos/seatLock.dto.ts';
+import { HttpError } from './http.error.ts';
 
-const LOCK_DURATION_MS = 10 * 60 * 1000; // 10 minutos (600 segundos)
-const MAX_SEATS_PER_SESSION = 8;
+export const LOCK_DURATION_MS = 10 * 60 * 1000; // 10 minutos (600 segundos)
+export const MAX_SEATS_PER_USER = 8;
+export const SWEEP_INTERVAL_MS = 30 * 1000;
 
-// Emisor de eventos para sincronizar clientes en tiempo real (SSE o Socket.io)
+export type SeatEventStatus = 'LOCKED' | 'AVAILABLE' | 'EXPIRED' | 'SOLD';
+
+export interface ActiveSeatLock {
+  seatId: string;
+  userId: number;
+  expiresAt: number;
+}
+
+// Event emitter to synchronize clients in real time (SSE).
 export const seatEventsEmitter = new EventEmitter();
+seatEventsEmitter.setMaxListeners(0); // un listener por cliente conectado al stream
 
 export class SeatLockService {
-  private getLockKey(showtimeId: string, seatId: string): string {
-    return `${showtimeId}:${seatId}`;
-  }
+  private sweeper: NodeJS.Timeout | null = null;
 
   /**
-   * Bloquea uno o más asientos para una función específica.
-   */
-  public lockSeats(showtimeId: string, seatIds: string[], sessionId: string): SeatLockResponseDTO {
-    const now = Date.now();
+  * Locks seats for a showtime for the authenticated user.
+  * The lock owner is the user from the JWT (previously, it was a sessionId sent
+  * by the client, which allowed anyone to release or pay for someone else's seats).
+  */
+  public async lockSeats(
+    showtimeId: number,
+    seatIds: string[],
+    userId: number,
+  ): Promise<SeatLockResponseDTO> {
+    const labels = [...new Set(seatIds)];
+    await this.assertSeatsCanBeSold(showtimeId, labels);
 
-    // 1. Verificar cuántos asientos ya tiene bloqueados esta sesión en esta función
-    let currentSessionSeats = 0;
-    for (const hold of activeLocksStore.values()) {
-      if (hold.showtimeId === showtimeId && hold.sessionId === sessionId && hold.expiresAt > now) {
-        if (!seatIds.includes(hold.seatId)) {
-          currentSessionSeats++;
+    const now = new Date();
+    let expiresAt: Date;
+
+    try {
+      expiresAt = await sequelize.transaction(async (transaction) => {
+        await this.deleteExpired(showtimeId, labels, now, transaction);
+
+        const userLocks = await SeatLock.findAll({
+          where: { showtimeId, userId, expiresAt: { [Op.gt]: now } },
+          transaction,
+        });
+        const alreadyMine = new Set(userLocks.map((lock) => lock.seatLabel));
+        const newLabels = labels.filter((label) => !alreadyMine.has(label));
+
+        if (userLocks.length + newLabels.length > MAX_SEATS_PER_USER) {
+          throw new HttpError(
+            409,
+            `Límite excedido: Solo puedes tener hasta ${MAX_SEATS_PER_USER} asientos bloqueados.`,
+          );
         }
+
+        const takenByOthers = await SeatLock.findAll({
+          where: {
+            showtimeId,
+            seatLabel: { [Op.in]: newLabels },
+            userId: { [Op.ne]: userId },
+            expiresAt: { [Op.gt]: now },
+          },
+          transaction,
+        });
+        if (takenByOthers.length > 0) {
+          throw new HttpError(
+            409,
+            `El asiento ${takenByOthers[0]!.seatLabel} ya está reservado temporalmente por otro usuario.`,
+          );
+        }
+
+        // The 10-minute timer starts when the user locks their first seat in
+        // this function; adding more seats does not reset the timer (previously,
+        // it was renewed, allowing users to hold seats indefinitely).
+        const lockExpiry =
+          userLocks.length > 0
+            ? new Date(Math.min(...userLocks.map((lock) => lock.expiresAt.getTime())))
+            : new Date(now.getTime() + LOCK_DURATION_MS);
+
+        await SeatLock.bulkCreate(
+          newLabels.map((seatLabel) => ({
+            showtimeId,
+            seatLabel,
+            userId,
+            expiresAt: lockExpiry,
+          })),
+          { transaction },
+        );
+        return lockExpiry;
+      });
+    } catch (error) {
+      // Two users attempting to lock the same seat at the same time: the first one wins.
+      if (error instanceof UniqueConstraintError) {
+        throw new HttpError(409, 'Uno de los asientos acaba de ser reservado por otro usuario.');
       }
+      throw error;
     }
 
-    if (currentSessionSeats + seatIds.length > MAX_SEATS_PER_SESSION) {
-      throw new Error(`Límite excedido: Solo puedes tener hasta ${MAX_SEATS_PER_SESSION} asientos bloqueados.`);
-    }
-
-    // 2. Verificar disponibilidad (ninguno de los asientos solicitados puede estar bloqueado por otra sesión)
-    for (const seatId of seatIds) {
-      const key = this.getLockKey(showtimeId, seatId);
-      const existingHold = activeLocksStore.get(key);
-
-      if (existingHold && existingHold.expiresAt > now && existingHold.sessionId !== sessionId) {
-        throw new Error(`El asiento ${seatId} ya está reservado temporalmente por otro usuario.`);
-      }
-    }
-
-    // 3. Aplicar o renovar bloqueo por 10 minutos
-    const expiresAt = now + LOCK_DURATION_MS;
-
-    for (const seatId of seatIds) {
-      const key = this.getLockKey(showtimeId, seatId);
-      const existingHold = activeLocksStore.get(key);
-
-      if (existingHold) {
-        clearTimeout(existingHold.timeoutId);
-      }
-
-      const timeoutId = setTimeout(() => {
-        this.releaseExpiredSeat(showtimeId, seatId);
-      }, LOCK_DURATION_MS);
-
-      const newHold: SeatHold = {
-        showtimeId,
-        seatId,
-        sessionId,
-        expiresAt,
-        timeoutId,
-      };
-
-      activeLocksStore.set(key, newHold);
-    }
-
-    // Notificar a todos los clientes viendo el mapa de esta función
-    this.broadcastSeatUpdate(showtimeId, seatIds, 'LOCKED', sessionId, expiresAt);
+    this.broadcast(showtimeId, labels, 'LOCKED', expiresAt.getTime());
 
     return {
       showtimeId,
-      lockedSeats: seatIds,
-      expiresAt,
-      remainingSeconds: 600,
+      lockedSeats: labels,
+      expiresAt: expiresAt.getTime(),
+      remainingSeconds: Math.max(0, Math.round((expiresAt.getTime() - Date.now()) / 1000)),
     };
   }
 
-  /**
-   * Liberación manual cuando el usuario deselecciona un asiento o abandona el flujo.
-   */
-  public releaseSeats(showtimeId: string, seatIds: string[], sessionId: string): void {
-    const released: string[] = [];
-
-    for (const seatId of seatIds) {
-      const key = this.getLockKey(showtimeId, seatId);
-      const existingHold = activeLocksStore.get(key);
-
-      if (existingHold && existingHold.sessionId === sessionId) {
-        clearTimeout(existingHold.timeoutId);
-        activeLocksStore.delete(key);
-        released.push(seatId);
-      }
+  // Manual release when the user deselects a seat or abandons the flow.
+  public async releaseSeats(showtimeId: number, seatIds: string[], userId: number): Promise<string[]> {
+    const labels = [...new Set(seatIds)];
+    const locks = await SeatLock.findAll({
+      where: { showtimeId, userId, seatLabel: { [Op.in]: labels } },
+    });
+    if (locks.length === 0) {
+      return [];
     }
+    await SeatLock.destroy({ where: { id: { [Op.in]: locks.map((lock) => lock.id) } } });
 
-    if (released.length > 0) {
-      this.broadcastSeatUpdate(showtimeId, released, 'AVAILABLE');
-    }
+    const released = locks.map((lock) => lock.seatLabel);
+    this.broadcast(showtimeId, released, 'AVAILABLE');
+    return released;
   }
 
   /**
-   * Valida que el bloqueo siga activo antes de iniciar la pasarela de pago (US-05).
-   */
-  public validateLockForPayment(showtimeId: string, seatIds: string[], sessionId: string): boolean {
-    const now = Date.now();
-
-    for (const seatId of seatIds) {
-      const key = this.getLockKey(showtimeId, seatId);
-      const hold = activeLocksStore.get(key);
-
-      if (!hold || hold.sessionId !== sessionId || hold.expiresAt <= now) {
-        return false; // El bloqueo expiró o pertenece a otro usuario
-      }
-    }
-
-    return true;
-  }
-
-  /**
-   * Convierte el bloqueo temporal en compra permanente (llamado desde US-05 tras pago exitoso).
-   */
-  public confirmPermanentBooking(showtimeId: string, seatIds: string[], sessionId: string): void {
-    if (!this.validateLockForPayment(showtimeId, seatIds, sessionId)) {
-      throw new Error('El tiempo de reserva expiró. Por favor selecciona tus asientos nuevamente.');
-    }
-
-    for (const seatId of seatIds) {
-      const key = this.getLockKey(showtimeId, seatId);
-      const hold = activeLocksStore.get(key);
-      if (hold) {
-        clearTimeout(hold.timeoutId);
-        activeLocksStore.delete(key);
-      }
-    }
-
-    // Aquí se llamaría al repositorio/modelo de BD de US-03/US-05 para marcarlos como SOLD
-    this.broadcastSeatUpdate(showtimeId, seatIds, 'SOLD');
-  }
-
-  /**
-   * Ejecutado automáticamente al cumplirse los 600 segundos.
-   */
-  private releaseExpiredSeat(showtimeId: string, seatId: string): void {
-    const key = this.getLockKey(showtimeId, seatId);
-    if (activeLocksStore.has(key)) {
-      activeLocksStore.delete(key);
-      this.broadcastSeatUpdate(showtimeId, [seatId], 'EXPIRED');
-    }
-  }
-
-  /**
-   * Obtiene los asientos bloqueados actualmente para sincronizar el mapa al cargar (US-03).
-   */
-  public getActiveLocksByShowtime(showtimeId: string) {
-    const now = Date.now();
-    const locks: Array<{ seatId: string; sessionId: string; expiresAt: number }> = [];
-
-    for (const hold of activeLocksStore.values()) {
-      if (hold.showtimeId === showtimeId && hold.expiresAt > now) {
-        locks.push({
-          seatId: hold.seatId,
-          sessionId: hold.sessionId,
-          expiresAt: hold.expiresAt,
-        });
-      }
-    }
-    return locks;
-  }
-
-  private broadcastSeatUpdate(
-    showtimeId: string,
+  * Validates that ALL seats are still locked by the user (before payment).
+  * Returns the nearest expiration time or null if any lock is no longer valid.
+  */
+  public async getValidLockExpiry(
+    showtimeId: number,
     seatIds: string[],
-    status: 'LOCKED' | 'AVAILABLE' | 'EXPIRED' | 'SOLD',
-    sessionId?: string,
-    expiresAt?: number
-  ) {
+    userId: number,
+    transaction?: Transaction,
+  ): Promise<Date | null> {
+    const labels = [...new Set(seatIds)];
+    const locks = await SeatLock.findAll({
+      where: {
+        showtimeId,
+        userId,
+        seatLabel: { [Op.in]: labels },
+        expiresAt: { [Op.gt]: new Date() },
+      },
+      ...(transaction ? { transaction } : {}),
+    });
+    if (locks.length !== labels.length) {
+      return null;
+    }
+    return new Date(Math.min(...locks.map((lock) => lock.expiresAt.getTime())));
+  }
+
+  // For US-05: locks are removed within the transaction once payment is confirmed.
+  public async removeLocksForSale(
+    showtimeId: number,
+    seatIds: string[],
+    transaction: Transaction,
+  ): Promise<void> {
+    await SeatLock.destroy({
+      where: { showtimeId, seatLabel: { [Op.in]: seatIds } },
+      transaction,
+    });
+  }
+
+  // Active locks to synchronize the map on load (US-03).
+  public async getActiveLocks(showtimeId: number): Promise<ActiveSeatLock[]> {
+    const locks = await SeatLock.findAll({
+      where: { showtimeId, expiresAt: { [Op.gt]: new Date() } },
+    });
+    return locks.map((lock) => ({
+      seatId: lock.seatLabel,
+      userId: lock.userId,
+      expiresAt: lock.expiresAt.getTime(),
+    }));
+  }
+
+  // Deletes expired locks and notifies connected clients.
+  public async releaseExpiredLocks(): Promise<number> {
+    const expired = await SeatLock.findAll({
+      where: { expiresAt: { [Op.lte]: new Date() } },
+    });
+    if (expired.length === 0) {
+      return 0;
+    }
+    await SeatLock.destroy({ where: { id: { [Op.in]: expired.map((lock) => lock.id) } } });
+
+    const byShowtime = new Map<number, string[]>();
+    for (const lock of expired) {
+      const list = byShowtime.get(lock.showtimeId) ?? [];
+      list.push(lock.seatLabel);
+      byShowtime.set(lock.showtimeId, list);
+    }
+    for (const [showtimeId, labels] of byShowtime) {
+      this.broadcast(showtimeId, labels, 'EXPIRED');
+    }
+    return expired.length;
+  }
+
+  public startSweeper(): void {
+    if (this.sweeper) return;
+    this.sweeper = setInterval(() => {
+      this.releaseExpiredLocks().catch((error) =>
+        console.error('[SeatLock] Error releasing expired locks:', error),
+      );
+    }, SWEEP_INTERVAL_MS);
+    this.sweeper.unref();
+  }
+
+  public stopSweeper(): void {
+    if (this.sweeper) {
+      clearInterval(this.sweeper);
+      this.sweeper = null;
+    }
+  }
+
+  public broadcast(
+    showtimeId: number,
+    seatIds: string[],
+    status: SeatEventStatus,
+    expiresAt?: number,
+  ): void {
     seatEventsEmitter.emit(`showtime:${showtimeId}`, {
       showtimeId,
       seatIds,
       status,
-      sessionId,
       expiresAt,
       timestamp: Date.now(),
     });
+  }
+
+  // The function must exist, have not started yet, and the seats must exist
+  // and be active (arbitrary text is not accepted).
+  private async assertSeatsCanBeSold(showtimeId: number, labels: string[]): Promise<void> {
+    const showtime = await Showtime.findByPk(showtimeId);
+    if (!showtime) {
+      throw new HttpError(404, 'La función de cine seleccionada no existe.');
+    }
+    if (showtime.startTime <= new Date()) {
+      throw new HttpError(409, 'La función ya comenzó.');
+    }
+
+    const seats = await Seat.findAll({
+      where: { auditoriumId: showtime.auditoriumId, label: { [Op.in]: labels } },
+    });
+    const valid = new Set(seats.filter((seat) => seat.isActive).map((seat) => seat.label));
+    const invalid = labels.filter((label) => !valid.has(label));
+    if (invalid.length > 0) {
+      throw new HttpError(400, `Asientos inexistentes o no disponibles: ${invalid.join(', ')}`);
+    }
+
+  }
+
+  private async deleteExpired(
+    showtimeId: number,
+    labels: string[],
+    now: Date,
+    transaction: Transaction,
+  ): Promise<void> {
+    const expired = await SeatLock.findAll({
+      where: { showtimeId, seatLabel: { [Op.in]: labels }, expiresAt: { [Op.lte]: now } },
+      transaction,
+    });
+    if (expired.length > 0) {
+      await SeatLock.destroy({
+        where: { id: { [Op.in]: expired.map((lock) => lock.id) } },
+        transaction,
+      });
+    }
   }
 }
 

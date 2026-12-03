@@ -1,25 +1,24 @@
-import type { Request, Response, NextFunction } from 'express';
+import { body, param } from 'express-validator';
+import { MAX_SEATS_PER_USER } from '../services/seatLock.service.ts';
+import { SEAT_LABEL } from './seat.validator.ts';
 
-export const validateSeatLockRequest = (req: Request, res: Response, next: NextFunction) => {
-  const { showtimeId, seatIds, sessionId } = req.body;
+// It used to be a manually written middleware; now it uses express-validator like the rest.
+export const seatLockBodyValidator = [
+  body('showtimeId')
+    .isInt({ min: 1 })
+    .withMessage('El showtimeId es obligatorio y debe ser un entero positivo.')
+    .toInt(),
+  body('seatIds')
+    .isArray({ min: 1, max: MAX_SEATS_PER_USER })
+    .withMessage(
+      `Debes seleccionar entre 1 y ${MAX_SEATS_PER_USER} asientos (regla de negocio).`,
+    ),
+  body('seatIds.*')
+    .isString()
+    .matches(SEAT_LABEL)
+    .withMessage('Cada asiento debe tener el formato A1, B12.'),
+];
 
-  if (!showtimeId || typeof showtimeId !== 'string') {
-    return res.status(400).json({ message: 'El showtimeId es obligatorio y debe ser texto.' });
-  }
-
-  if (!sessionId || typeof sessionId !== 'string') {
-    return res.status(400).json({ message: 'El sessionId es obligatorio.' });
-  }
-
-  if (!Array.isArray(seatIds) || seatIds.length === 0) {
-    return res.status(400).json({ message: 'Debes seleccionar al menos un asiento.' });
-  }
-
-  if (seatIds.length > 8) {
-    return res.status(400).json({ 
-      message: 'Regla de negocio: Solo se pueden bloquear un máximo de 8 asientos por sesión.' 
-    });
-  }
-
-  next();
-};
+export const showtimeIdParamValidator = param('showtimeId')
+  .isInt({ min: 1 })
+  .withMessage('showtimeId must be a positive integer');
