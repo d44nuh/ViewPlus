@@ -1,4 +1,7 @@
 import type { Request, Response } from 'express';
+import { matchedData } from 'express-validator';
+import type { GetMoviesFilterDto } from '../dtos/movie.dto.ts';
+import { sendError } from '../services/http.error.ts';
 import { MovieService } from '../services/movie.service.ts';
 
 export class MovieController {
@@ -10,27 +13,35 @@ export class MovieController {
 
   public getFilteredMovies = async (req: Request, res: Response): Promise<void> => {
     try {
-      const { genre, date, status, search } = req.query;
-
-      const movies = await this.movieService.getFilteredMovies({
-        genre: genre as string,
-        date: date as string,
-        status: status as string,
-        search: search as string
-      });
+      // matchedData: solo los filtros que pasaron la validación
+      const filters = matchedData(req, { locations: ['query'] }) as GetMoviesFilterDto;
+      const movies = await this.movieService.getFilteredMovies(filters);
 
       res.status(200).json({
         success: true,
         message: 'Billboard retrieved successfully',
         total: movies.length,
-        data: movies
+        data: movies,
       });
-    } catch (error: any) {
-      res.status(500).json({
-        success: false,
-        message: 'Error processing request',
-        error: error.message
+    } catch (error) {
+      sendError(res, error);
+    }
+  };
+
+  public getById = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const movie = await this.movieService.findById(Number(req.params.id));
+      if (!movie) {
+        res.status(404).json({ success: false, message: 'Movie not found' });
+        return;
+      }
+      res.status(200).json({
+        success: true,
+        message: 'Movie retrieved successfully',
+        data: movie,
       });
+    } catch (error) {
+      sendError(res, error);
     }
   };
 }
