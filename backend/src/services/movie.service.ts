@@ -1,46 +1,68 @@
-export interface MovieFilterParams {
-  genre?: string;
-  date?: string;
-  status?: string;
-  search?: string;
+import { Op } from 'sequelize';
+import type { WhereOptions } from 'sequelize';
+import { Movie, Showtime } from '../models/index.ts';
+import type { GetMoviesFilterDto } from '../dtos/movie.dto.ts';
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+// Range [00:00, 24:00) Day in the server
+export function dayRange(date: string): { start: Date; end: Date } {
+  const start = new Date(`${date}T00:00:00`);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  return { start, end };
 }
 
 export class MovieService {
-  public async getFilteredMovies(filters: MovieFilterParams) {
-    try {
-      console.log('Applying filters in service layer:', filters);
-
-      // Simulated data
-      const movies = [
-        { id: 1, title: 'Extreme Action', genre: 'Action', status: 'cartelera', releaseDate: '2026-11-01' },
-        { id: 2, title: 'City Drama', genre: 'Drama', status: 'proximamente', releaseDate: '2026-11-02' }
-      ];
-
-      let filtered = movies;
-
-      // Filter by genre
-      if (filters.genre) {
-        filtered = filtered.filter(m => m.genre.toLowerCase() === filters.genre?.toLowerCase());
-      }
-      
-      // Filter by status
-      if (filters.status) {
-        filtered = filtered.filter(m => m.status.toLowerCase() === filters.status?.toLowerCase());
-      }
-
-      // Filter by releaseDate
-      if (filters.date) {
-        filtered = filtered.filter(m => m.releaseDate === filters.date);
-      }
-
-      // Filter by title
-      if (filters.search) {
-        filtered = filtered.filter(m => m.title.toLowerCase().includes(filters.search?.toLowerCase() || ''));
-      }
-
-      return filtered;
-    } catch (error: any) {
-      throw new Error(`Error in movie service: ${error.message}`);
+  public async getFilteredMovies(filters: GetMoviesFilterDto) {
+    const movieWhere: WhereOptions = {};
+    if (filters.genre) movieWhere.genre = filters.genre;
+    if (filters.status) movieWhere.status = filters.status;
+    if (filters.search) {
+      movieWhere.title = { [Op.like]: `%${escapeLike(filters.search)}%` };
     }
+
+    const now = new Date();
+    let showtimeWhere: WhereOptions = { startTime: { [Op.gt]: now } };
+    if (filters.date) {
+      const { start, end } = dayRange(filters.date);
+      const from = start > now ? start : now;
+      showtimeWhere = { startTime: { [Op.gte]: from, [Op.lt]: end } };
+    }
+
+    return Movie.findAll({
+      where: movieWhere,
+      include: [
+        {
+          model: Showtime,
+          as: 'showtimes',
+          attributes: ['id', 'auditoriumId', 'startTime', 'price'],
+          where: showtimeWhere,
+          // Con filtro de fecha solo salen películas que tienen funciones ese día
+          required: Boolean(filters.date),
+        },
+      ],
+      order: [
+        ['title', 'ASC'],
+        [{ model: Showtime, as: 'showtimes' }, 'startTime', 'ASC'],
+      ],
+    });
+  }
+
+  public async findById(id: number) {
+    return Movie.findByPk(id, {
+      include: [
+        {
+          model: Showtime,
+          as: 'showtimes',
+          attributes: ['id', 'auditoriumId', 'startTime', 'price'],
+          where: { startTime: { [Op.gt]: new Date() } },
+          required: false,
+        },
+      ],
+      order: [[{ model: Showtime, as: 'showtimes' }, 'startTime', 'ASC']],
+    });
   }
 }
