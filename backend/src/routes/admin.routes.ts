@@ -3,14 +3,15 @@ import { authenticateJWT, authorizeRoles } from '../middlewares/auth.middleware.
 import { ROLES } from '../models/user.model.ts';
 import auditoriumRoutes from './auditorium.routes.ts';
 import movieAdminRoutes from './movie.admin.routes.ts';
+import seatAdminRoutes from './seat.admin.routes.ts';
 import showtimeRoutes from './showtime.routes.ts';
 
-// /api/admin: all routes require an ADMINISTRATOR token and role (US-07)
 const router = Router();
 router.use(authenticateJWT, authorizeRoles(ROLES.ADMINISTRATOR));
 
 router.use('/movies', movieAdminRoutes);
 router.use('/auditoriums', auditoriumRoutes);
+router.use('/auditoriums', seatAdminRoutes);
 router.use('/showtimes', showtimeRoutes);
 
 export default router;
