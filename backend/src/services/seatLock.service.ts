@@ -2,11 +2,11 @@ import { EventEmitter } from 'events';
 import { Op, UniqueConstraintError } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../config/database.ts';
-import { Seat, SeatLock, Showtime } from '../models/index.ts';
+import { Seat, SeatLock, Showtime, SoldSeat } from '../models/index.ts';
 import type { SeatLockResponseDTO } from '../dtos/seatLock.dto.ts';
 import { HttpError } from './http.error.ts';
 
-export const LOCK_DURATION_MS = 10 * 60 * 1000; // 10 minutos (600 segundos)
+export const LOCK_DURATION_MS = 10 * 60 * 1000; // 10 minutes (600 seconds)
 export const MAX_SEATS_PER_USER = 8;
 export const SWEEP_INTERVAL_MS = 30 * 1000;
 
@@ -18,18 +18,18 @@ export interface ActiveSeatLock {
   expiresAt: number;
 }
 
-// Event emitter to synchronize clients in real time (SSE).
+// Event emitter to synchronize clients in real time (SSE)
 export const seatEventsEmitter = new EventEmitter();
-seatEventsEmitter.setMaxListeners(0); // un listener por cliente conectado al stream
+seatEventsEmitter.setMaxListeners(0); // one listener per client connected to the stream
 
 export class SeatLockService {
   private sweeper: NodeJS.Timeout | null = null;
 
   /**
-  * Locks seats for a showtime for the authenticated user.
-  * The lock owner is the user from the JWT (previously, it was a sessionId sent
-  * by the client, which allowed anyone to release or pay for someone else's seats).
-  */
+   * Locks seats of a showtime for the authenticated user.
+   * The lock owner is the user from the JWT (previously it was a sessionId sent by
+   * the client, so anyone could release or pay for someone else's seats).
+   */
   public async lockSeats(
     showtimeId: number,
     seatIds: string[],
@@ -55,7 +55,7 @@ export class SeatLockService {
         if (userLocks.length + newLabels.length > MAX_SEATS_PER_USER) {
           throw new HttpError(
             409,
-            `Límite excedido: Solo puedes tener hasta ${MAX_SEATS_PER_USER} asientos bloqueados.`,
+            `Limit exceeded: You can only have up to ${MAX_SEATS_PER_USER} locked seats.`,
           );
         }
 
@@ -71,13 +71,13 @@ export class SeatLockService {
         if (takenByOthers.length > 0) {
           throw new HttpError(
             409,
-            `El asiento ${takenByOthers[0]!.seatLabel} ya está reservado temporalmente por otro usuario.`,
+            `Seat ${takenByOthers[0]!.seatLabel} is already temporarily reserved by another user.`,
           );
         }
 
-        // The 10-minute timer starts when the user locks their first seat in
-        // this function; adding more seats does not reset the timer (previously,
-        // it was renewed, allowing users to hold seats indefinitely).
+        // The 10 minutes run from the first seat locked by the user in
+        // this showtime; adding seats does not reset the clock (previously it renewed
+        // and a user could hold seats indefinitely).
         const lockExpiry =
           userLocks.length > 0
             ? new Date(Math.min(...userLocks.map((lock) => lock.expiresAt.getTime())))
@@ -95,9 +95,9 @@ export class SeatLockService {
         return lockExpiry;
       });
     } catch (error) {
-      // Two users attempting to lock the same seat at the same time: the first one wins.
+      // Two users locking the same seat at the same time: the first one wins
       if (error instanceof UniqueConstraintError) {
-        throw new HttpError(409, 'Uno de los asientos acaba de ser reservado por otro usuario.');
+        throw new HttpError(409, 'One of the seats was just reserved by another user.');
       }
       throw error;
     }
@@ -112,7 +112,7 @@ export class SeatLockService {
     };
   }
 
-  // Manual release when the user deselects a seat or abandons the flow.
+  // Manual release when the user deselects a seat or abandons the flow
   public async releaseSeats(showtimeId: number, seatIds: string[], userId: number): Promise<string[]> {
     const labels = [...new Set(seatIds)];
     const locks = await SeatLock.findAll({
@@ -129,15 +129,10 @@ export class SeatLockService {
   }
 
   /**
-  * Validates that ALL seats are still locked by the user (before payment).
-  * Returns the nearest expiration time or null if any lock is no longer valid.
-  */
-  public async getValidLockExpiry(
-    showtimeId: number,
-    seatIds: string[],
-    userId: number,
-    transaction?: Transaction,
-  ): Promise<Date | null> {
+   * Validates that ALL seats remain locked by the user (before paying).
+   * Returns the earliest expiration or null if any lock is no longer valid.
+   */
+  public async getValidLockExpiry( showtimeId: number, seatIds: string[], userId: number, transaction?: Transaction ): Promise<Date | null> {
     const labels = [...new Set(seatIds)];
     const locks = await SeatLock.findAll({
       where: {
@@ -154,19 +149,15 @@ export class SeatLockService {
     return new Date(Math.min(...locks.map((lock) => lock.expiresAt.getTime())));
   }
 
-  // For US-05: locks are removed within the transaction once payment is confirmed.
-  public async removeLocksForSale(
-    showtimeId: number,
-    seatIds: string[],
-    transaction: Transaction,
-  ): Promise<void> {
+  // Upon confirming payment (US-05), locks are removed within the transaction
+  public async removeLocksForSale( showtimeId: number, seatIds: string[], transaction: Transaction ): Promise<void> {
     await SeatLock.destroy({
       where: { showtimeId, seatLabel: { [Op.in]: seatIds } },
       transaction,
     });
   }
 
-  // Active locks to synchronize the map on load (US-03).
+  // Active locks to synchronize the map upon loading (US-03)
   public async getActiveLocks(showtimeId: number): Promise<ActiveSeatLock[]> {
     const locks = await SeatLock.findAll({
       where: { showtimeId, expiresAt: { [Op.gt]: new Date() } },
@@ -178,7 +169,7 @@ export class SeatLockService {
     }));
   }
 
-  // Deletes expired locks and notifies connected clients.
+  // Deletes expired locks and notifies connected clients
   public async releaseExpiredLocks(): Promise<number> {
     const expired = await SeatLock.findAll({
       where: { expiresAt: { [Op.lte]: new Date() } },
@@ -217,12 +208,7 @@ export class SeatLockService {
     }
   }
 
-  public broadcast(
-    showtimeId: number,
-    seatIds: string[],
-    status: SeatEventStatus,
-    expiresAt?: number,
-  ): void {
+  public broadcast( showtimeId: number, seatIds: string[], status: SeatEventStatus, expiresAt?: number): void {
     seatEventsEmitter.emit(`showtime:${showtimeId}`, {
       showtimeId,
       seatIds,
@@ -232,15 +218,15 @@ export class SeatLockService {
     });
   }
 
-  // The function must exist, have not started yet, and the seats must exist
-  // and be active (arbitrary text is not accepted).
+  // The showtime must exist, not have started yet, and the seats must exist,
+  // be active, and not be sold (previously any text was accepted).
   private async assertSeatsCanBeSold(showtimeId: number, labels: string[]): Promise<void> {
     const showtime = await Showtime.findByPk(showtimeId);
     if (!showtime) {
-      throw new HttpError(404, 'La función de cine seleccionada no existe.');
+      throw new HttpError(404, 'The selected movie showtime does not exist.');
     }
     if (showtime.startTime <= new Date()) {
-      throw new HttpError(409, 'La función ya comenzó.');
+      throw new HttpError(409, 'The showtime has already started.');
     }
 
     const seats = await Seat.findAll({
@@ -249,17 +235,18 @@ export class SeatLockService {
     const valid = new Set(seats.filter((seat) => seat.isActive).map((seat) => seat.label));
     const invalid = labels.filter((label) => !valid.has(label));
     if (invalid.length > 0) {
-      throw new HttpError(400, `Asientos inexistentes o no disponibles: ${invalid.join(', ')}`);
+      throw new HttpError(400, `Non-existent or unavailable seats: ${invalid.join(', ')}`);
     }
 
+    const sold = await SoldSeat.findAll({
+      where: { showtimeId, seatLabel: { [Op.in]: labels } },
+    });
+    if (sold.length > 0) {
+      throw new HttpError(409, `Seat ${sold[0]!.seatLabel} has already been sold.`);
+    }
   }
 
-  private async deleteExpired(
-    showtimeId: number,
-    labels: string[],
-    now: Date,
-    transaction: Transaction,
-  ): Promise<void> {
+  private async deleteExpired( showtimeId: number, labels: string[], now: Date, transaction: Transaction ): Promise<void> {
     const expired = await SeatLock.findAll({
       where: { showtimeId, seatLabel: { [Op.in]: labels }, expiresAt: { [Op.lte]: now } },
       transaction,
