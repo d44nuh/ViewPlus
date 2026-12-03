@@ -1,5 +1,5 @@
 import { Op } from 'sequelize';
-import { Auditorium, Movie, Showtime } from '../models/index.ts';
+import { Auditorium, Movie, Seat, Showtime } from '../models/index.ts';
 import { HttpError } from './http.error.ts';
 
 export const CLEANING_BUFFER_MINUTES = 15;
@@ -10,7 +10,7 @@ export interface ShowtimeData {
   startTime: string;
   price: number;
 }
- 
+
 export function calculateEndTime(startTime: Date, durationMinutes: number) {
   const totalMinutes = durationMinutes + CLEANING_BUFFER_MINUTES;
   return new Date(startTime.getTime() + totalMinutes * 60000);
@@ -27,6 +27,14 @@ export class ShowtimeService {
     const startTime = new Date(data.startTime);
     if (startTime <= new Date()) {
       throw new HttpError(400, 'Showtime cannot be in the past');
+    }
+
+    const seats = await Seat.count({ where: { auditoriumId: auditorium.id } });
+    if (seats === 0) {
+      throw new HttpError(
+        409,
+        'Auditorium has no seat layout; create it in /api/admin/auditoriums/:id/seats',
+      );
     }
 
     const endTime = calculateEndTime(startTime, movie.durationMinutes);
