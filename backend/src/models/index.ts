@@ -1,6 +1,5 @@
 // Single registration point for models and relationships.
 // Importing this file ensures that sequelize.sync() creates all tables.
-import Ticket from './Ticket.ts';
 import { Auditorium } from './auditorium.model.ts';
 import { Movie } from './movie.model.ts';
 import { Payment } from './payment.model.ts';
@@ -30,7 +29,5 @@ export {
   SeatLock,
   Showtime,
   SoldSeat,
-  Ticket,
   User,
 };
-

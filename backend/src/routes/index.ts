@@ -6,7 +6,6 @@ import movieRoutes from './movie.routes.ts';
 import paymentRoutes from './payment.routes.ts';
 import seatLockRoutes from './seatLock.routes.ts';
 import seatMapRoutes from './seatMap.routes.ts';
-import { TicketRoutes } from './ticket.routes.ts';
 import userRoutes from './users.routes.ts';
 
 // All backend routes under /api
@@ -19,8 +18,6 @@ router.use('/movies', movieRoutes); // US-02
 router.use('/showtimes', seatMapRoutes); // US-03 (map)
 router.use('/seat-locks', seatLockRoutes); // US-04
 router.use('/payments', paymentRoutes); // US-05
-router.use('/tickets', TicketRoutes.router); // US-06
 router.use('/admin', adminRoutes); // US-07 + seat layout (US-03)
 
 export default router;
-
