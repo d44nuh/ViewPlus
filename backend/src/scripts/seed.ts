@@ -1,7 +1,7 @@
-// Crea (o actualiza la contraseña de) el administrador y, opcionalmente, un cliente
-// de prueba. Ninguna historia incluye registro de usuarios, así que esta es la
-// forma de tener cuentas para iniciar sesión (US-01).
-// Uso: npm run seed   (lee ADMIN_EMAIL / ADMIN_PASSWORD y DEMO_CUSTOMER_* del .env)
+// Creates (or resets the password of) the administrator and, optionally, a demo
+// customer. Regular customers can register themselves (POST /api/auth/register),
+// but administrator accounts can only be created with this seed.
+// Usage: npm run seed   (reads ADMIN_EMAIL / ADMIN_PASSWORD and DEMO_CUSTOMER_* from .env)
 import { sequelize } from '../config/database.ts';
 import { createDatabaseIfNotExists, explainDbError } from '../config/initDb.ts';
 import { ROLES, User } from '../models/index.ts';
