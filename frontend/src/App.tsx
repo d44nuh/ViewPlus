@@ -1,8 +1,10 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/templates/Layout'
 import { RequireAuth } from './features/auth/components/RequireAuth'
+import { BillboardPage } from './pages/BillboardPage'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
+import { MovieDetailPage } from './pages/MovieDetailPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { SeatMapPage } from './pages/SeatMapPage'
@@ -19,7 +21,8 @@ function App() {
       <Route path="/register" element={<RegisterPage />} />
       <Route element={<Layout />}>
         <Route path="/status" element={<HomePage />} />
-        <Route path="/" element={<HomePage />} />
+        <Route path="/" element={<BillboardPage />} />
+        <Route path="/movies/:id" element={<MovieDetailPage />} />
         <Route path="/showtimes/:id/seats" element={<SeatMapPage />} />
         <Route
           path="/admin/movies"
