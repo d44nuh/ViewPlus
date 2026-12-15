@@ -1,30 +1,38 @@
-import { Router } from "express";
-import { TicketController } from "../controllers/ticket.controller.ts";
+import { Router } from 'express';
+import { ticketController } from '../controllers/ticket.controller.ts';
+import { authenticateJWT, authorizeRoles } from '../middlewares/auth.middleware.ts';
+import { validate } from '../middlewares/validate.middleware.ts';
+import { ROLES } from '../models/user.model.ts';
 import {
-  generateTicketValidator,
+  bookingIdParamValidator,
+  reservationIdParamValidator,
   validateQrValidator,
-} from "../validators/ticket.validator.ts";
-import { validate } from "../middlewares/validateData.ts";
+} from '../validators/ticket.validator.ts';
 
-export class TicketRoutes {
-  static get router(): Router {
-    const router = Router();
-    const ticketController = new TicketController();
+// /api/tickets (US-06). All of them require a session.
+const router = Router();
+router.use(authenticateJWT);
 
-    router.post(
-      "/",
-      generateTicketValidator,
-      validate,
-      ticketController.generateTicket
-    );
-    router.get("/:bookingId", ticketController.getTicketByBooking);
-    router.post(
-      "/validate",
-      validateQrValidator,
-      validate,
-      ticketController.validateTicket
-    );
+router.get('/mine', ticketController.getMyTickets);
+router.get(
+  '/reservation/:reservationId',
+  reservationIdParamValidator,
+  validate,
+  ticketController.getByReservation,
+);
+router.post(
+  '/validate',
+  authorizeRoles(ROLES.ADMINISTRATOR),
+  validateQrValidator,
+  validate,
+  ticketController.validateTicket,
+);
+router.get('/:bookingId', bookingIdParamValidator, validate, ticketController.getTicketByBooking);
+router.post(
+  '/:bookingId/resend-email',
+  bookingIdParamValidator,
+  validate,
+  ticketController.resendEmail,
+);
 
-    return router;
-  }
-}
+export default router;
