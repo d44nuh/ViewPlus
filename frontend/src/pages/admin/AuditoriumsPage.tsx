@@ -27,6 +27,7 @@ export function AuditoriumsPage() {
   const [error, setError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  const [warning, setWarning] = useState<string | null>(null)
 
   useEffect(() => {
     let ignoreResult = false
@@ -56,9 +57,14 @@ export function AuditoriumsPage() {
   async function handleSave(auditorium: AuditoriumInput) {
     setSaving(true)
     setFormError(null)
+    setWarning(null)
     try {
       if (editing) {
-        await updateAuditorium(editing.id, auditorium)
+        const matches = await updateAuditorium(editing.id, auditorium)
+        // The backend warns when the capacity no longer matches the seats
+        if (!matches) {
+          setWarning(`The capacity of "${auditorium.name}" no longer matches its layout. Generate its seats again.`)
+        }
         setDone(`Saved the changes to "${auditorium.name}".`)
       } else {
         await createAuditorium(auditorium)
@@ -99,6 +105,7 @@ export function AuditoriumsPage() {
       />
       {error && <Alert kind="error">{error}</Alert>}
       {done && <Alert kind="success">{done}</Alert>}
+      {warning && <Alert kind="warning">{warning}</Alert>}
 
       {!auditoriums && !error && <Spinner label="Loading auditoriums…" />}
       {auditoriums && auditoriums.length === 0 && (
