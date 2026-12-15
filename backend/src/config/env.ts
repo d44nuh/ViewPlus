@@ -3,9 +3,9 @@ import dotenv from 'dotenv';
 // Loads .env once for the entire app (all other files import from here)
 dotenv.config({ quiet: true });
 
-// Without these variables, the app must not start: JWT_SECRET has no default
-// value: with a known one ("secret"), anyone could forge tokens.
-const required = ['DB_NAME', 'DB_USER', 'JWT_SECRET'] as const;
+// Without these variables, the app must not start: JWT_SECRET and QR_SECRET have no
+// default value: with a known one ("secret"), anyone could forge tokens and QR codes.
+const required = ['DB_NAME', 'DB_USER', 'JWT_SECRET', 'QR_SECRET'] as const;
 const missing = required.filter((key) => !process.env[key]);
 if (missing.length > 0) {
   throw new Error(
@@ -32,8 +32,18 @@ export const jwtConfig = {
   expiresIn: process.env.JWT_EXPIRES_IN || '24h',
 };
 
+export const QR_SECRET = process.env.QR_SECRET as string;
+
 export const stripeConfig = {
   secretKey: process.env.STRIPE_SECRET_KEY || '',
   webhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
   currency: (process.env.THEATER_CURRENCY || 'mxn').toLowerCase(),
+};
+
+export const smtpConfig = {
+  host: process.env.SMTP_HOST || '',
+  port: Number(process.env.SMTP_PORT) || 587,
+  user: process.env.SMTP_USER || '',
+  pass: process.env.SMTP_PASS || '',
+  from: process.env.SMTP_FROM || '"ViewPlus" <no-reply@viewplus.local>',
 };

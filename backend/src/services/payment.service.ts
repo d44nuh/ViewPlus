@@ -5,6 +5,7 @@ import { sequelize } from '../config/database.ts';
 import { isStripeConfigured, stripe, STRIPE_WEBHOOK_SECRET, THEATER_CURRENCY } from '../config/stripe.ts';
 import { Payment, Reservation, Showtime, SoldSeat } from '../models/index.ts';
 import type { ConfirmPaymentDTO, CreatePaymentIntentDTO, PaymentIntentResponseDTO, PaymentReceiptDTO } from '../dtos/payment.dto.ts';
+import { buildBookingId, ticketService } from './ticket.service.ts';
 import { HttpError } from './http.error.ts';
 import { seatLockService } from './seatLock.service.ts';
 
@@ -387,6 +388,13 @@ export class PaymentService {
 
     if (soldSeats.length > 0) {
       seatLockService.broadcast(showtimeId, soldSeats, 'SOLD');
+      try {
+        await ticketService.issueForReservation(reservationId);
+      } catch (error) {
+        // The payment is already recorded; the ticket can be requested again at
+        // GET /api/tickets/reservation/:reservationId
+        console.error(`[Payment] Ticket issuance failed for reservation ${reservationId}:`, error);
+      }
     }
   }
 
@@ -431,6 +439,7 @@ export class PaymentService {
     return {
       paymentId: payment.id,
       reservationId: reservation.id,
+      bookingId: payment.status === 'SUCCEEDED' ? buildBookingId(reservation.id) : null,
       receiptReference: payment.receiptReference,
       stripePaymentIntentId: payment.stripePaymentIntentId,
       amount: Number(payment.amount),
