@@ -12,7 +12,7 @@ import { ShowtimesPage } from './pages/admin/ShowtimesPage'
 function App() {
   return (
     <Routes>
-      {/* Sign in and sign up are full page, without the top bar (Stitch design) */}
+      {/* Sign in and sign up are full page */}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route element={<Layout />}>

@@ -1,18 +1,8 @@
-import { Auditorium, Movie, Seat, Showtime } from '../models/index.ts';
+import { Auditorium, Movie, Seat, Showtime, SoldSeat } from '../models/index.ts';
 import type { SeatType } from '../models/seat.model.ts';
-import type {
-  SeatMapResponseDTO,
-  SeatMapRowDTO,
-  SeatMapSummaryDTO,
-  SeatStatus,
-} from '../dtos/seatMap.dto.ts';
+import type { SeatMapResponseDTO, SeatMapRowDTO, SeatMapSummaryDTO, SeatStatus } from '../dtos/seatMap.dto.ts';
 import { HttpError } from './http.error.ts';
-
-export interface ActiveSeatLock {
-  seatId: string;
-  userId: number;
-  expiresAt: number;
-}
+import { seatLockService, type ActiveSeatLock } from './seatLock.service.ts';
 
 export interface SeatInput {
   id: number;
@@ -23,12 +13,8 @@ export interface SeatInput {
   isActive: boolean;
 }
 
-export function resolveSeatStatus(
-  seat: SeatInput,
-  sold: Set<string>,
-  locks: Map<string, number>,
-  userId?: number,
-): SeatStatus {
+// Priority: UNAVAILABLE > SOLD > SELECTED/LOCKED > AVAILABLE
+export function resolveSeatStatus( seat: SeatInput, sold: Set<string>, locks: Map<string, number>, userId?: number ): SeatStatus {
   if (!seat.isActive) return 'UNAVAILABLE';
   if (sold.has(seat.label)) return 'SOLD';
   const lockOwner = locks.get(seat.label);
@@ -38,12 +24,7 @@ export function resolveSeatStatus(
   return 'AVAILABLE';
 }
 
-export function buildSeatMap(
-  seats: SeatInput[],
-  soldLabels: string[],
-  activeLocks: ActiveSeatLock[],
-  userId?: number,
-): { summary: SeatMapSummaryDTO; rows: SeatMapRowDTO[] } {
+export function buildSeatMap( seats: SeatInput[], soldLabels: string[], activeLocks: ActiveSeatLock[], userId?: number ): { summary: SeatMapSummaryDTO; rows: SeatMapRowDTO[] } {
   const sold = new Set(soldLabels);
   const locks = new Map(activeLocks.map((lock) => [lock.seatId, lock.userId]));
 
@@ -84,6 +65,7 @@ export function buildSeatMap(
 }
 
 export class SeatMapService {
+  // userId (optional) comes from the JWT: their locked seats appear as SELECTED
   public async getSeatMap(showtimeId: number, userId?: number): Promise<SeatMapResponseDTO> {
     const showtime = await Showtime.findByPk(showtimeId);
     if (!showtime) {
@@ -106,8 +88,11 @@ export class SeatMapService {
       throw new HttpError(409, 'Auditorium has no seat layout');
     }
 
-    const activeLocks: ActiveSeatLock[] = [];
-    const soldSeats: Array<{ seatLabel: string }> = [];
+    // Sold: sold_seats table (US-05). Locked: seat_locks table (US-04).
+    const [soldSeats, activeLocks] = await Promise.all([
+      SoldSeat.findAll({ where: { showtimeId: showtime.id }, attributes: ['seatLabel'], raw: true }),
+      seatLockService.getActiveLocks(showtime.id),
+    ]);
 
     const { summary, rows } = buildSeatMap(
       seats as SeatInput[],
