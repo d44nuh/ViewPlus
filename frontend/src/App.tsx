@@ -5,19 +5,22 @@ import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { RegisterPage } from './pages/RegisterPage'
+import { SeatMapPage } from './pages/SeatMapPage'
 import { AuditoriumsPage } from './pages/admin/AuditoriumsPage'
 import { MoviesPage } from './pages/admin/MoviesPage'
+import { SeatLayoutPage } from './pages/admin/SeatLayoutPage'
 import { ShowtimesPage } from './pages/admin/ShowtimesPage'
 
 function App() {
   return (
     <Routes>
-      {/* Sign in and sign up are full page */}
+      {/* Sign in and sign up are full page, without the top bar (Stitch design) */}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route element={<Layout />}>
         <Route path="/status" element={<HomePage />} />
         <Route path="/" element={<HomePage />} />
+        <Route path="/showtimes/:id/seats" element={<SeatMapPage />} />
         <Route
           path="/admin/movies"
           element={
@@ -31,6 +34,14 @@ function App() {
           element={
             <RequireAuth admin>
               <AuditoriumsPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/admin/auditoriums/:id/seats"
+          element={
+            <RequireAuth admin>
+              <SeatLayoutPage />
             </RequireAuth>
           }
         />
