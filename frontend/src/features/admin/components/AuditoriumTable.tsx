@@ -1,5 +1,6 @@
-import { PencilSquareIcon, TrashIcon } from '@heroicons/react/24/outline'
+import { PencilSquareIcon, Squares2X2Icon, TrashIcon } from '@heroicons/react/24/outline'
 import { Button } from '../../../components/atoms/Button'
+import { ButtonLink } from '../../../components/atoms/ButtonLink'
 import { Td, Th } from '../../../components/atoms/Table'
 import type { Auditorium } from '../types'
 
@@ -27,6 +28,10 @@ export function AuditoriumTable({ auditoriums, onEdit, onDelete }: AuditoriumTab
               <Td className="tabular-nums text-on-surface-container">{auditorium.capacity} seats</Td>
               <Td>
                 <div className="flex items-center justify-end gap-1">
+                  <ButtonLink to={`/admin/auditoriums/${auditorium.id}/seats`} variant="ghost" size="sm">
+                    <Squares2X2Icon className="h-5 w-5" />
+                    Seats
+                  </ButtonLink>
                   <Button
                     variant="ghost"
                     size="sm"
