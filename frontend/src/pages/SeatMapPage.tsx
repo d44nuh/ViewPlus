@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ArrowRightIcon } from '@heroicons/react/24/outline'
+import { Button } from '../components/atoms/Button'
 import { Spinner } from '../components/atoms/Spinner'
 import { Alert } from '../components/molecules/Alert'
 import { PageContainer } from '../components/templates/PageContainer'
@@ -171,6 +173,17 @@ export function SeatMapPage() {
           maxSeats={MAX_SEATS}
           busy={busy}
           onRemove={handleRemove}
+          footer={
+            <Button
+              size="lg"
+              className="w-full"
+              disabled={labels.length === 0}
+              onClick={() => navigate(`/checkout?showtime=${showtimeId}&seats=${labels.join(',')}`)}
+            >
+              Continue to payment
+              <ArrowRightIcon className="h-5 w-5" />
+            </Button>
+          }
         >
           {secondsLeft !== null && labels.length > 0 && <LockCountdown seconds={secondsLeft} />}
         </TicketPanel>
