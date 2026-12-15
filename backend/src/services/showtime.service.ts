@@ -1,5 +1,5 @@
 import { Op } from 'sequelize';
-import { Auditorium, Movie, Seat, Showtime } from '../models/index.ts';
+import { Auditorium, Movie, Reservation, Seat, Showtime } from '../models/index.ts';
 import { HttpError } from './http.error.ts';
 
 export const CLEANING_BUFFER_MINUTES = 15;
@@ -29,6 +29,7 @@ export class ShowtimeService {
       throw new HttpError(400, 'Showtime cannot be in the past');
     }
 
+    // Without a seat layout (US-03), the showtime could not be sold
     const seats = await Seat.count({ where: { auditoriumId: auditorium.id } });
     if (seats === 0) {
       throw new HttpError(
@@ -62,6 +63,14 @@ export class ShowtimeService {
     };
   }
 
+  // Paid or in-progress reservations (cancelled or expired ones are not counted)
+  private async hasActiveReservations(showtimeId: number): Promise<boolean> {
+    const count = await Reservation.count({
+      where: { showtimeId, status: { [Op.in]: ['PENDING', 'CONFIRMED'] } },
+    });
+    return count > 0;
+  }
+
   public async create(data: ShowtimeData) {
     const schedule = await this.buildSchedule(data, 0);
     return Showtime.create(schedule);
@@ -80,6 +89,10 @@ export class ShowtimeService {
     if (!showtime) {
       return null;
     }
+    // With sold tickets, the showtime cannot be moved, nor can the auditorium or price be changed
+    if (await this.hasActiveReservations(showtime.id)) {
+      throw new HttpError(409, 'Showtime has reservations and cannot be modified');
+    }
     const schedule = await this.buildSchedule(data, showtime.id);
     return showtime.update(schedule);
   }
@@ -88,6 +101,10 @@ export class ShowtimeService {
     const showtime = await Showtime.findByPk(id);
     if (!showtime) {
       return false;
+    }
+    const reservations = await Reservation.count({ where: { showtimeId: showtime.id } });
+    if (reservations > 0) {
+      throw new HttpError(409, 'Showtime has reservations and cannot be deleted');
     }
     await showtime.destroy();
     return true;
