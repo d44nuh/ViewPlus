@@ -24,6 +24,7 @@ export interface PaymentIntentResponseDTO {
 export interface PaymentReceiptDTO {
   paymentId: number;
   reservationId: number;
+  bookingId: string | null;
   receiptReference: string;
   stripePaymentIntentId: string;
   amount: number;
