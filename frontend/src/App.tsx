@@ -1,9 +1,13 @@
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/templates/Layout'
+import { RequireAuth } from './features/auth/components/RequireAuth'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { RegisterPage } from './pages/RegisterPage'
+import { AuditoriumsPage } from './pages/admin/AuditoriumsPage'
+import { MoviesPage } from './pages/admin/MoviesPage'
+import { ShowtimesPage } from './pages/admin/ShowtimesPage'
 
 function App() {
   return (
@@ -14,6 +18,31 @@ function App() {
       <Route element={<Layout />}>
         <Route path="/status" element={<HomePage />} />
         <Route path="/" element={<HomePage />} />
+        <Route
+          path="/admin/movies"
+          element={
+            <RequireAuth admin>
+              <MoviesPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/admin/auditoriums"
+          element={
+            <RequireAuth admin>
+              <AuditoriumsPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/admin/showtimes"
+          element={
+            <RequireAuth admin>
+              <ShowtimesPage />
+            </RequireAuth>
+          }
+        />
+        <Route path="/admin" element={<Navigate to="/admin/movies" replace />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
